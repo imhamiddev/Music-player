@@ -109,8 +109,8 @@ fun PlayerScreen(
     val palette = rememberCoverPalette(song)
     val dark = Ui.dark
     val bg = Ui.Bg
-    val washTop by animatedCoverColor((palette?.primary ?: bg).forBackground(dark, bg))
-    val glow by animatedCoverColor((palette?.secondary ?: bg).forBackground(dark, bg))
+    val washTop = animatedCoverColor((palette?.primary ?: bg).forBackground(dark, bg))
+    val glow = animatedCoverColor((palette?.secondary ?: bg).forBackground(dark, bg))
     val coverMix by animateFloatAsState(if (palette != null) 1f else 0f, tween(500, easing = Motion.Silk), label = "covermix")
 
     Box(
