@@ -11,6 +11,8 @@ A modern, premium Android music player built with Jetpack Compose and Media3.
 - Instant search across title, artist and album with a live result counter
 - Audio only: video files are never listed
 - Background playback with a media notification and lock-screen controls (Media3 MediaSession)
+- Player background takes its colours from the song's cover
+- **Save as card**: turns any song into a 1080x1920 story card and saves it to the gallery (Pictures/Music Player)
 - English UI, light mode only
 
 ## Download

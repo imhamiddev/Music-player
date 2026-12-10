@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -385,7 +386,7 @@ private val palettes = listOf(
     listOf(Color(0xFF3A3A3A), Color(0xFF6B6B6B)),
 )
 
-private fun loadArt(ctx: android.content.Context, song: Song, size: Int): ImageBitmap? = try {
+internal fun loadArt(ctx: android.content.Context, song: Song, size: Int): ImageBitmap? = try {
     val bmp = if (Build.VERSION.SDK_INT >= 29) {
         ctx.contentResolver.loadThumbnail(song.uri, Size(size, size), null)
     } else {
@@ -513,7 +514,7 @@ fun Waveform(
 
 /** Pill shown above the waveform while the finger is down: the time under the finger and the jump. */
 @Composable
-fun ScrubBubble(scrub: Float?, posMs: Long, durationMs: Long, modifier: Modifier = Modifier) {
+fun ScrubBubble(scrub: Float?, posMs: Long, durationMs: Long, modifier: Modifier = Modifier, overlay: Boolean = false) {
     val s = LocalStrings.current
     val last = remember { FloatArray(1) }
     if (scrub != null) last[0] = scrub
@@ -521,18 +522,29 @@ fun ScrubBubble(scrub: Float?, posMs: Long, durationMs: Long, modifier: Modifier
     val target = (last[0] * durationMs).toLong()
     val delta = target - posMs
     val sign = if (delta >= 0) "+" else "-"
-    Box(
-        modifier.fillMaxWidth().height(38.dp).graphicsLayer { alpha = a },
-        contentAlignment = Alignment.Center,
-    ) {
+    val pill: @Composable () -> Unit = {
         Row(
-            Modifier.clip(RoundedCornerShape(50)).background(Ui.GreenBrush).padding(horizontal = 16.dp, vertical = 6.dp),
+            Modifier.clip(RoundedCornerShape(50)).background(Ui.GreenBrush).padding(horizontal = 14.dp, vertical = if (overlay) 4.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(s.time(target), color = Ui.OnAccent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(s.time(target), color = Ui.OnAccent, fontSize = if (overlay) 16.sp else 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(8.dp))
             Text("$sign${s.time(abs(delta))}", color = Ui.OnAccent.copy(alpha = 0.65f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
+    }
+    if (overlay) {
+        // Takes no layout space: floats into the padding above the bar so the deck hugs its content.
+        Box(
+            modifier.fillMaxWidth().height(0.dp).graphicsLayer { alpha = a },
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Box(Modifier.wrapContentHeight(align = Alignment.Top, unbounded = true).offset(y = (-22).dp)) { pill() }
+        }
+    } else {
+        Box(
+            modifier.fillMaxWidth().height(38.dp).graphicsLayer { alpha = a },
+            contentAlignment = Alignment.Center,
+        ) { pill() }
     }
 }
 

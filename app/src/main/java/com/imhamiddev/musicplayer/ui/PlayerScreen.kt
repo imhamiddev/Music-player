@@ -105,6 +105,14 @@ fun PlayerScreen(
     val scope = rememberCoroutineScope()
     var heightPx by remember { mutableFloatStateOf(1f) }
 
+    // Background follows the cover: a tinted wash from the top and a second accent glow below.
+    val palette = rememberCoverPalette(song)
+    val dark = Ui.dark
+    val bg = Ui.Bg
+    val washTop by animatedCoverColor((palette?.primary ?: bg).forBackground(dark, bg))
+    val glow by animatedCoverColor((palette?.secondary ?: bg).forBackground(dark, bg))
+    val coverMix by animateFloatAsState(if (palette != null) 1f else 0f, tween(500, easing = Motion.Silk), label = "covermix")
+
     Box(
         Modifier
             .fillMaxSize()
@@ -126,13 +134,30 @@ fun PlayerScreen(
             )
             .background(Ui.Bg)
             .drawBehind {
+                // Fallback glow for songs without a cover (fades out when a cover is present).
                 val c = Offset(size.width * 0.5f, size.height * 0.2f)
                 val r = size.width * 0.95f
                 drawCircle(
-                    brush = Brush.radialGradient(listOf(Ui.GreenA.copy(alpha = 0.17f), Color.Transparent), center = c, radius = r),
+                    brush = Brush.radialGradient(listOf(Ui.GreenA.copy(alpha = 0.17f * (1f - coverMix)), Color.Transparent), center = c, radius = r),
                     radius = r,
                     center = c,
                 )
+                if (coverMix > 0.001f) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to washTop.copy(alpha = coverMix),
+                            0.62f to washTop.copy(alpha = 0.35f * coverMix),
+                            1f to Color.Transparent,
+                        ),
+                    )
+                    val gc = Offset(size.width * 0.85f, size.height * 0.88f)
+                    val gr = size.width * 1.1f
+                    drawCircle(
+                        brush = Brush.radialGradient(listOf(glow.copy(alpha = 0.75f * coverMix), Color.Transparent), center = gc, radius = gr),
+                        radius = gr,
+                        center = gc,
+                    )
+                }
             },
     ) {
         Column(
@@ -253,7 +278,7 @@ private fun ProgressSection(
     val frac = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
     val shownMs = scrub?.let { (it * dur).toLong() } ?: pos
     Column {
-        ScrubBubble(scrub, pos, dur)
+        ScrubBubble(scrub, pos, dur, overlay = true)
         SeekBar(
             style = style,
             seed = song.id,

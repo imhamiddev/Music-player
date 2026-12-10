@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
@@ -65,6 +66,7 @@ class SongActions(
     val onPlayNext: (Song) -> Unit,
     val onRename: (Song) -> Unit,
     val onShare: (Song) -> Unit,
+    val onSaveCard: (Song) -> Unit,
     val onDetails: (Song) -> Unit,
     val onDelete: (Song) -> Unit,
 )
@@ -93,6 +95,7 @@ fun SongMenuButton(song: Song, isFav: Boolean, actions: SongActions, modifier: M
                 MenuItem(Icons.Rounded.Add, s.addToCategory) { open = false; actions.onAddToCategory(song) }
                 MenuItem(Icons.Rounded.Edit, s.rename) { open = false; actions.onRename(song) }
                 MenuItem(Icons.Rounded.Share, s.share) { open = false; actions.onShare(song) }
+                MenuItem(Icons.Rounded.Image, s.saveCard) { open = false; actions.onSaveCard(song) }
                 MenuItem(Icons.Rounded.Info, s.details) { open = false; actions.onDetails(song) }
                 MenuItem(Icons.Rounded.Delete, s.delete, tint = Ui.Danger, textColor = Ui.Danger) { open = false; actions.onDelete(song) }
             }
