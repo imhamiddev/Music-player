@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -107,9 +108,11 @@ fun SoftMenu(
             Column(
                 Modifier
                     .padding(pad)
-                    .shadow(18.dp, shape, ambientColor = Color.Black.copy(0.12f), spotColor = Color.Black.copy(0.2f))
+                    // A small, tight shadow plus a hairline edge so the menu lifts off the list without glare.
+                    .shadow(10.dp, shape, ambientColor = Color.Black.copy(0.14f), spotColor = Color.Black.copy(0.32f))
                     .clip(shape)
-                    .background(Ui.Card),
+                    .background(Ui.Card)
+                    .border(0.75.dp, if (Ui.dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f), shape),
                 content = content,
             )
         }

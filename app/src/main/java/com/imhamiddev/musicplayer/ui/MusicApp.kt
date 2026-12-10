@@ -51,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -179,6 +180,33 @@ fun MusicApp(vm: MainViewModel) {
         )
     }
 
+    // "Save as card": renders a story card off the main thread and drops it in the gallery.
+    val cardScope = androidx.compose.runtime.rememberCoroutineScope()
+    val liveStr by androidx.compose.runtime.rememberUpdatedState(str)
+    var pendingCard by remember { mutableStateOf<Song?>(null) }
+    fun makeCard(song: Song) {
+        cardScope.launch {
+            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { saveSongCard(ctx, song, liveStr) }
+            android.widget.Toast.makeText(ctx, if (ok) liveStr.cardSaved else liveStr.cardFailed, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    val storageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        val song = pendingCard
+        pendingCard = null
+        if (ok && song != null) makeCard(song)
+        else android.widget.Toast.makeText(ctx, liveStr.cardFailed, android.widget.Toast.LENGTH_SHORT).show()
+    }
+    fun startCard(song: Song) {
+        val needsPermission = Build.VERSION.SDK_INT < 29 &&
+            ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        if (needsPermission) {
+            pendingCard = song
+            storageLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            makeCard(song)
+        }
+    }
+
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         granted = hasAudioPermission(ctx)
         denied = !granted
@@ -223,6 +251,7 @@ fun MusicApp(vm: MainViewModel) {
             onPlayNext = { vm.playNext(it) },
             onRename = { renameTarget = it },
             onShare = { shareSong(ctx, it) },
+            onSaveCard = { startCard(it) },
             onDetails = { detailsTarget = it },
             onDelete = { if (Build.VERSION.SDK_INT >= 30) startDelete(it) else deleteTarget = it },
         )
