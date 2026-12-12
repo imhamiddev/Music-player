@@ -65,6 +65,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _progressStyle = MutableStateFlow(prefs.progressStyle())
     val progressStyle: StateFlow<ProgressStyle> = _progressStyle.asStateFlow()
 
+    private val _coverTheme = MutableStateFlow(prefs.coverTheme())
+    val coverTheme: StateFlow<Boolean> = _coverTheme.asStateFlow()
+
+    private val _queue = MutableStateFlow<List<Long>>(emptyList())
+    /** Song ids of the play queue, in playlist order. */
+    val queue: StateFlow<List<Long>> = _queue.asStateFlow()
+
+    private val _queueIndex = MutableStateFlow(0)
+    val queueIndex: StateFlow<Int> = _queueIndex.asStateFlow()
+
     private val _stats = MutableStateFlow(StatsSnapshot.Empty)
     val stats: StateFlow<StatsSnapshot> = _stats.asStateFlow()
 
@@ -180,6 +190,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private var controller: MediaController? = null
 
+    private fun syncQueue() {
+        val c = controller ?: return
+        _queue.value = List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId.toLongOrNull() ?: -1L }
+        _queueIndex.value = c.currentMediaItemIndex.coerceAtLeast(0)
+    }
+
     // Set while the saved queue is put back, so the restored song is not bumped to the top of "Recent".
     private var skipRecentId: Long? = null
     private var restoreDone = false
@@ -193,6 +209,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val id = mediaItem?.mediaId?.toLongOrNull()
             _currentId.value = id
+            syncQueue()
             _positionMs.value = 0L
             _durationMs.value = 0L
             syncDuration()
@@ -206,6 +223,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
             syncDuration()
+            syncQueue()
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -231,6 +249,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _repeat.value = c.repeatMode
                 _positionMs.value = c.currentPosition.coerceAtLeast(0L)
                 syncDuration()
+                syncQueue()
                 tryRestore()
             } catch (_: Exception) {
             }
@@ -317,6 +336,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setLanguage(language: AppLanguage) {
         _language.value = language
         prefs.saveLanguage(language)
+    }
+
+    fun setCoverTheme(on: Boolean) {
+        _coverTheme.value = on
+        prefs.saveCoverTheme(on)
+    }
+
+    fun moveQueueItem(from: Int, to: Int) {
+        controller?.moveMediaItem(from, to)
+    }
+
+    fun removeQueueItem(index: Int) {
+        controller?.removeMediaItem(index)
+    }
+
+    fun playQueueIndex(index: Int) {
+        controller?.let {
+            it.seekTo(index, 0L)
+            it.play()
+        }
     }
 
     fun setProgressStyle(style: ProgressStyle) {

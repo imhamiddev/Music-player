@@ -131,6 +131,13 @@ class Prefs(context: Context) {
         runCatching { ProgressStyle.valueOf(sp.getString("progress_style", null) ?: "") }
             .getOrDefault(ProgressStyle.Waveform)
 
+    /** Tint the whole library with the playing song's cover colours. */
+    fun coverTheme(): Boolean = sp.getBoolean("cover_theme", true)
+
+    fun saveCoverTheme(on: Boolean) {
+        sp.edit().putBoolean("cover_theme", on).apply()
+    }
+
     fun saveProgressStyle(style: ProgressStyle) {
         sp.edit().putString("progress_style", style.name).apply()
     }

@@ -80,6 +80,7 @@ class CategoryActions(
     val onAddSelected: (Set<Long>) -> Unit,
     val onRemoveSelected: (Category, Set<Long>) -> Unit,
     val onFavoriteSelected: (Set<Long>) -> Unit,
+    val onDeleteSelected: (Set<Long>) -> Unit,
 )
 
 /** Icons a category can use: stored by key, so renaming an icon in code never breaks saved lists. */

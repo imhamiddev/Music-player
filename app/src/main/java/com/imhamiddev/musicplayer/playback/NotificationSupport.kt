@@ -11,7 +11,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.media3.common.util.BitmapLoader
+import com.imhamiddev.musicplayer.ui.forBackground
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaNotification
@@ -21,6 +24,11 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+
+/** Notification colours taken from covers, filled in while the cover loads (key = the cover's uri). */
+object NotifTint {
+    val byUri = java.util.concurrent.ConcurrentHashMap<String, Int>()
+}
 
 /**
  * Loads the cover shown in the notification and on the lock screen. Songs with no cover get a dark
@@ -41,6 +49,14 @@ class ThumbBitmapLoader(private val ctx: Context) : BitmapLoader {
         val thumb = runCatching {
             if (Build.VERSION.SDK_INT >= 29) ctx.contentResolver.loadThumbnail(uri, Size(512, 512), null) else null
         }.getOrNull()
+        if (thumb != null) {
+            // A deep shade of the cover's main colour: still dark enough for white text.
+            runCatching {
+                com.imhamiddev.musicplayer.ui.extractPalette(thumb)?.primary?.let { c ->
+                    NotifTint.byUri[uri.toString()] = c.forBackground(true, Color(0xFF16161A)).toArgb()
+                }
+            }
+        }
         return thumb ?: placeholder()
     }
 
@@ -76,10 +92,17 @@ class ReadableNotificationProvider(ctx: Context) : MediaNotification.Provider {
         actionFactory: MediaNotification.ActionFactory,
         onNotificationChangedCallback: MediaNotification.Provider.Callback,
     ): MediaNotification {
-        val n = inner.createNotification(mediaSession, customLayout, actionFactory, onNotificationChangedCallback)
-        n.notification.color = 0xFF16161A.toInt()
-        n.notification.extras.putBoolean("android.colorized", true)
-        return n
+        fun tint(n: MediaNotification): MediaNotification {
+            val uri = mediaSession.player.currentMediaItem?.mediaMetadata?.artworkUri?.toString()
+            n.notification.color = uri?.let { NotifTint.byUri[it] } ?: 0xFF16161A.toInt()
+            n.notification.extras.putBoolean("android.colorized", true)
+            return n
+        }
+        // The cover arrives later and the notification is rebuilt then, so tint that update too.
+        val wrapped = MediaNotification.Provider.Callback { updated ->
+            onNotificationChangedCallback.onNotificationChanged(tint(updated))
+        }
+        return tint(inner.createNotification(mediaSession, customLayout, actionFactory, wrapped))
     }
 
     override fun handleCustomCommand(session: MediaSession, action: String, extras: Bundle): Boolean =

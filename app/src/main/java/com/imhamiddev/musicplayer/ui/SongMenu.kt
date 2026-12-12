@@ -74,6 +74,7 @@ class SongActions(
 @Composable
 fun SongMenuButton(song: Song, isFav: Boolean, actions: SongActions, modifier: Modifier = Modifier) {
     val s = LocalStrings.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         Box(Modifier.size(40.dp).bouncyClick(0.85f) { open = true }, contentAlignment = Alignment.Center) {
@@ -90,8 +91,8 @@ fun SongMenuButton(song: Song, isFav: Boolean, actions: SongActions, modifier: M
                     if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     if (isFav) s.removeFav else s.addFav,
                     tint = if (isFav) Ui.Pink else Ui.Ink,
-                ) { open = false; actions.onToggleFav(song) }
-                MenuItem(Icons.Rounded.PushPin, if (song.id in LocalPinned.current) s.unpin else s.pinToTop) { open = false; actions.onTogglePin(song) }
+                ) { open = false; haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); actions.onToggleFav(song) }
+                MenuItem(Icons.Rounded.PushPin, if (song.id in LocalPinned.current) s.unpin else s.pinToTop) { open = false; haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); actions.onTogglePin(song) }
                 MenuItem(Icons.Rounded.Add, s.addToCategory) { open = false; actions.onAddToCategory(song) }
                 MenuItem(Icons.Rounded.Edit, s.rename) { open = false; actions.onRename(song) }
                 MenuItem(Icons.Rounded.Share, s.share) { open = false; actions.onShare(song) }

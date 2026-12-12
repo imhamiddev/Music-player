@@ -153,6 +153,13 @@ private fun Chip(label: String, selected: Boolean, modifier: Modifier = Modifier
 @Composable
 private fun SleepCard() {
     val s = LocalStrings.current
+    Card(s.sleepTitle, s.sleepHint) { SleepControls() }
+}
+
+/** The sleep timer buttons on their own, so the player can offer them too. */
+@Composable
+internal fun SleepControls() {
+    val s = LocalStrings.current
     val endsAt by PlaybackFx.sleepEndsAt.collectAsState()
     val endOfSong by PlaybackFx.sleepEndOfSong.collectAsState()
     val chosen by PlaybackFx.sleepMinutes.collectAsState()
@@ -164,7 +171,7 @@ private fun SleepCard() {
         }
     }
     val active = endsAt > 0L || endOfSong
-    Card(s.sleepTitle, s.sleepHint) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AnimatedVisibility(visible = active, enter = fadeIn(Motion.soft()) + expandVertically(Motion.soft()), exit = fadeOut(Motion.soft()) + shrinkVertically(Motion.soft())) {
             val left = (endsAt - now).coerceAtLeast(0L) / 1000L
             val clock = String.format(java.util.Locale.US, "%d:%02d", left / 60, left % 60)
