@@ -278,7 +278,8 @@ fun PlayerScreen(
                     ) { s ->
                         AlbumArt(s, Modifier.fillMaxSize(), RoundedCornerShape(40.dp), 720)
                     }
-                    AnimatedVisibility(lyricsOpen, enter = fadeIn(tween(260, easing = Motion.Silk)), exit = fadeOut(tween(200, easing = Motion.Silk))) {
+                    val lyricsAlpha by animateFloatAsState(if (lyricsOpen) 1f else 0f, tween(260, easing = Motion.Silk), label = "lyricsAlpha")
+                    if (lyricsAlpha > 0.01f) {
                         LyricsView(
                             lines = lyrics,
                             positionFlow = positionFlow,
@@ -287,7 +288,7 @@ fun PlayerScreen(
                                 if (d > 0L) onSeek((ms.toFloat() / d).coerceIn(0f, 1f))
                             },
                             onPick = { lrcPicker.launch(arrayOf("*/*")) },
-                            modifier = Modifier.size(side),
+                            modifier = Modifier.size(side).graphicsLayer { alpha = lyricsAlpha },
                         )
                     }
                 }
