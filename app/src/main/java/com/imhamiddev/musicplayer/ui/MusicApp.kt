@@ -21,6 +21,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -115,6 +117,9 @@ fun MusicApp(vm: MainViewModel) {
     val categories by vm.categories.collectAsState()
     val pinned by vm.pinned.collectAsState()
     val hiddenFolders by vm.hiddenFolders.collectAsState()
+    val coverTheme by vm.coverTheme.collectAsState()
+    val queueIds by vm.queue.collectAsState()
+    val queueIndex by vm.queueIndex.collectAsState()
     val str = LocalStrings.current
 
     var statsOpen by rememberSaveable { mutableStateOf(false) }
@@ -180,30 +185,28 @@ fun MusicApp(vm: MainViewModel) {
         )
     }
 
-    // "Save as card": renders a story card off the main thread and drops it in the gallery.
-    val cardScope = androidx.compose.runtime.rememberCoroutineScope()
-    val liveStr by androidx.compose.runtime.rememberUpdatedState(str)
-    var pendingCard by remember { mutableStateOf<Song?>(null) }
-    fun makeCard(song: Song) {
-        cardScope.launch {
-            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { saveSongCard(ctx, song, liveStr) }
-            android.widget.Toast.makeText(ctx, if (ok) liveStr.cardSaved else liveStr.cardFailed, android.widget.Toast.LENGTH_SHORT).show()
-        }
+    var cardTarget by remember { mutableStateOf<Song?>(null) }
+    var duplicatesOpen by rememberSaveable { mutableStateOf(false) }
+
+    // Deleting several songs at once (selection bar). Android 11+ asks once for the whole batch.
+    var deleteManyIds by remember { mutableStateOf<Set<Long>?>(null) }
+    var pendingDeleteMany by remember { mutableStateOf<Set<Long>?>(null) }
+    val deleteManyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        val ids = pendingDeleteMany
+        pendingDeleteMany = null
+        if (ids != null && res.resultCode == Activity.RESULT_OK) vm.onSongsDeleted(ids)
     }
-    val storageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        val song = pendingCard
-        pendingCard = null
-        if (ok && song != null) makeCard(song)
-        else android.widget.Toast.makeText(ctx, liveStr.cardFailed, android.widget.Toast.LENGTH_SHORT).show()
-    }
-    fun startCard(song: Song) {
-        val needsPermission = Build.VERSION.SDK_INT < 29 &&
-            ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
-        if (needsPermission) {
-            pendingCard = song
-            storageLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+    fun performDeleteMany(ids: Set<Long>) {
+        val targets = songs.filter { it.id in ids }
+        if (targets.isEmpty()) return
+        if (Build.VERSION.SDK_INT >= 30) {
+            val sender = android.provider.MediaStore.createDeleteRequest(ctx.contentResolver, targets.map { it.uri }).intentSender
+            pendingDeleteMany = ids
+            deleteManyLauncher.launch(IntentSenderRequest.Builder(sender).build())
         } else {
-            makeCard(song)
+            val done = targets.filter { t -> runCatching { ctx.contentResolver.delete(t.uri, null, null) }.getOrDefault(0) > 0 }.map { it.id }.toSet()
+            if (done.isNotEmpty()) vm.onSongsDeleted(done)
+            if (done.size < targets.size) android.widget.Toast.makeText(ctx, str.cantDelete, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -251,7 +254,7 @@ fun MusicApp(vm: MainViewModel) {
             onPlayNext = { vm.playNext(it) },
             onRename = { renameTarget = it },
             onShare = { shareSong(ctx, it) },
-            onSaveCard = { startCard(it) },
+            onSaveCard = { cardTarget = it },
             onDetails = { detailsTarget = it },
             onDelete = { if (Build.VERSION.SDK_INT >= 30) startDelete(it) else deleteTarget = it },
         )
@@ -266,10 +269,23 @@ fun MusicApp(vm: MainViewModel) {
             onAddSelected = { pickerTarget = it },
             onRemoveSelected = { c, ids -> vm.removeSongsFromCategory(c.id, ids) },
             onFavoriteSelected = { vm.addToFavorites(it) },
+            onDeleteSelected = { deleteManyIds = it },
         )
     }
 
     val current: Song? = remember(songs, currentId) { songs.firstOrNull { it.id == currentId } }
+    // Queue rows paired with their real position in the player's list (songs in hidden folders are skipped).
+    val queueEntries = remember(queueIds, songs) {
+        val byId = songs.associateBy { it.id }
+        queueIds.mapIndexedNotNull { i, id -> byId[id]?.let { i to it } }
+    }
+    val queueSongs = remember(queueEntries) { queueEntries.map { it.second } }
+    val shownQueueIndex = queueEntries.indexOfFirst { it.first == queueIndex }.coerceAtLeast(0)
+
+    // Library tint from the playing song's cover (can be switched off in settings).
+    val coverPalette = rememberCoverPalette(if (coverTheme) current else null)
+    val washColor = animatedCoverColor((coverPalette?.primary ?: Ui.Bg).forBackground(Ui.dark, Ui.Bg))
+    val washAlpha by animateFloatAsState(if (coverTheme && coverPalette != null) 1f else 0f, tween(500, easing = Motion.Silk), label = "wash")
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomInset by animateDpAsState(
         if (current != null) navBottom + 94.dp else navBottom + 24.dp,
@@ -286,7 +302,21 @@ fun MusicApp(vm: MainViewModel) {
     SharedTransitionLayout(Modifier.fillMaxSize()) {
     val sharedScope = this
     CompositionLocalProvider(LocalSharedScope provides sharedScope) {
-    Box(Modifier.fillMaxSize().background(Ui.Bg)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Ui.Bg)
+            .drawBehind {
+                if (washAlpha > 0.001f) {
+                    drawRect(
+                        brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to washColor.copy(alpha = 0.6f * washAlpha),
+                            0.55f to Color.Transparent,
+                        ),
+                    )
+                }
+            },
+    ) {
         LibraryScreen(
             songs = songs,
             loaded = loaded,
@@ -374,6 +404,15 @@ fun MusicApp(vm: MainViewModel) {
                     onRepeat = vm::cycleRepeat,
                     onFav = { vm.toggleFavorite(song.id) },
                     onOpenSound = { soundOpen = true },
+                    queue = queueSongs,
+                    queueIndex = shownQueueIndex,
+                    onQueueMove = { f, t ->
+                        val a = queueEntries.getOrNull(f)?.first
+                        val b = queueEntries.getOrNull(t)?.first
+                        if (a != null && b != null) vm.moveQueueItem(a, b)
+                    },
+                    onQueueRemove = { i -> queueEntries.getOrNull(i)?.first?.let { vm.removeQueueItem(it) } },
+                    onQueuePlay = { i -> queueEntries.getOrNull(i)?.first?.let { vm.playQueueIndex(it) } },
                 )
             }
             }
@@ -401,9 +440,20 @@ fun MusicApp(vm: MainViewModel) {
                 onTheme = vm::setThemeMode,
                 hiddenFolders = hiddenFolders.sorted(),
                 onShowFolder = vm::showFolder,
+                coverTheme = coverTheme,
+                onCoverTheme = vm::setCoverTheme,
+                onOpenDuplicates = { duplicatesOpen = true },
                 onOpenSound = { soundOpen = true },
                 onClose = { settingsOpen = false },
             )
+        }
+
+        AnimatedVisibility(
+            visible = duplicatesOpen,
+            enter = slideInVertically(Motion.soft()) { it / 3 } + fadeIn(tween(260, easing = Motion.Silk)),
+            exit = slideOutVertically(tween(300, easing = Motion.Silk)) { it / 3 } + fadeOut(tween(220, easing = Motion.Silk)),
+        ) {
+            DuplicatesScreen(songs = songs, actions = actions, onClose = { duplicatesOpen = false })
         }
 
         AnimatedVisibility(
@@ -472,6 +522,23 @@ fun MusicApp(vm: MainViewModel) {
             visible = addSongsCatId != null,
             onToggle = { song -> vm.toggleSongInCategory(c.id, song.id) },
             onDismiss = { addSongsCatId = null },
+        )
+    }
+    rememberHeld(cardTarget)?.let { t ->
+        CardDialog(t, visible = cardTarget != null, onDismiss = { cardTarget = null })
+    }
+    rememberHeld(deleteManyIds)?.let { ids ->
+        SoftAlertDialog(
+            visible = deleteManyIds != null,
+            onDismissRequest = { deleteManyIds = null },
+            title = { Text(str.deleteManyTitle(ids.size), color = Ui.Ink, fontWeight = FontWeight.Bold) },
+            text = { Text(str.deleteManyBody, color = Ui.Muted, fontSize = 14.sp) },
+            confirmButton = {
+                TextButton(onClick = { deleteManyIds = null; performDeleteMany(ids) }) {
+                    Text(str.delete, color = Ui.Danger, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleteManyIds = null }) { Text(str.cancel, color = Ui.Muted) } },
         )
     }
     val dt = rememberHeld(detailsTarget)

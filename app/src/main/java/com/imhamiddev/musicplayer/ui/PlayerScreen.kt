@@ -71,6 +71,25 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.imhamiddev.musicplayer.data.LyricLine
+import com.imhamiddev.musicplayer.data.Lyrics
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.media3.common.Player
 import com.imhamiddev.musicplayer.data.ProgressStyle
 import com.imhamiddev.musicplayer.data.Song
@@ -97,6 +116,11 @@ fun PlayerScreen(
     onRepeat: () -> Unit,
     onFav: () -> Unit,
     onOpenSound: () -> Unit,
+    queue: List<Song>,
+    queueIndex: Int,
+    onQueueMove: (Int, Int) -> Unit,
+    onQueueRemove: (Int) -> Unit,
+    onQueuePlay: (Int) -> Unit,
 ) {
     val str = LocalStrings.current
     val deckClip = rememberDeckClip()
@@ -104,6 +128,25 @@ fun PlayerScreen(
     val offsetY = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var heightPx by remember { mutableFloatStateOf(1f) }
+
+    val ctx = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    var queueOpen by remember { mutableStateOf(false) }
+    var sleepOpen by remember { mutableStateOf(false) }
+    var lyricsOpen by remember { mutableStateOf(false) }
+    var lyricsVersion by remember { mutableIntStateOf(0) }
+    val lyrics by produceState<List<LyricLine>?>(null, song.id, lyricsVersion) {
+        value = withContext(Dispatchers.IO) { Lyrics.load(ctx, song) }
+    }
+    val lrcPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { Lyrics.attach(ctx, song, uri) }
+                if (ok) lyricsVersion++ else Toast.makeText(ctx, str.lyricsBadFile, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    val artX = remember { Animatable(0f) }
 
     // Background follows the cover: a tinted wash from the top and a second accent glow below.
     val palette = rememberCoverPalette(song)
@@ -176,7 +219,11 @@ fun PlayerScreen(
                         Text(str.album(a), fontSize = 13.sp, color = Ui.Ink, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                IconCircle(Icons.Rounded.Tune, onOpenSound, size = 44.dp, description = str.soundTitle)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IconCircle(Icons.Rounded.QueueMusic, { queueOpen = true }, size = 40.dp, iconSize = 20.dp, description = str.queueTitle)
+                    IconCircle(Icons.Rounded.Bedtime, { sleepOpen = true }, size = 40.dp, iconSize = 20.dp, description = str.sleepTitle)
+                    IconCircle(Icons.Rounded.Tune, onOpenSound, size = 40.dp, iconSize = 20.dp, description = str.soundTitle)
+                }
             }
 
             // Artwork
@@ -185,20 +232,64 @@ fun PlayerScreen(
                 val artScale by animateFloatAsState(
                     if (isPlaying) 1f else 0.9f, Motion.soft(), label = "artscale",
                 )
-                AnimatedContent(
-                    targetState = song,
-                    contentKey = { it.id },
-                    transitionSpec = {
-                        (fadeIn(tween(450, easing = Motion.Silk)) + scaleIn(tween(450, easing = Motion.Silk), initialScale = 0.9f)) togetherWith fadeOut(tween(260, easing = Motion.Silk))
-                    },
-                    modifier = Modifier
+                val widthPx = with(LocalDensity.current) { side.toPx() }
+                // Swipe the cover for the next/previous song, double-tap to like, tap for lyrics.
+                Box(
+                    Modifier
                         .size(side)
-                        .morphElement("art-${song.id}", artClip)
-                        .graphicsLayer { scaleX = artScale; scaleY = artScale }
-                        .shadow(28.dp, RoundedCornerShape(40.dp), ambientColor = Color.Black.copy(0.12f), spotColor = Color.Black.copy(0.3f)),
-                    label = "art",
-                ) { s ->
-                    AlbumArt(s, Modifier.fillMaxSize(), RoundedCornerShape(40.dp), 720)
+                        .offset { IntOffset(artX.value.roundToInt(), 0) }
+                        .pointerInput(song.id, isFav) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    if (!isFav) onFav()
+                                },
+                                onTap = { lyricsOpen = !lyricsOpen },
+                            )
+                        }
+                        .draggable(
+                            orientation = Orientation.Horizontal,
+                            state = rememberDraggableState { d -> scope.launch { artX.snapTo(artX.value + d) } },
+                            onDragStopped = { v ->
+                                val far = widthPx * 0.22f
+                                if (artX.value < -far || v < -1300f) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onNext()
+                                } else if (artX.value > far || v > 1300f) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onPrev()
+                                }
+                                artX.animateTo(0f, Motion.soft())
+                            },
+                        ),
+                ) {
+                    AnimatedContent(
+                        targetState = song,
+                        contentKey = { it.id },
+                        transitionSpec = {
+                            (fadeIn(tween(450, easing = Motion.Silk)) + scaleIn(tween(450, easing = Motion.Silk), initialScale = 0.9f)) togetherWith fadeOut(tween(260, easing = Motion.Silk))
+                        },
+                        modifier = Modifier
+                            .size(side)
+                            .morphElement("art-${song.id}", artClip)
+                            .graphicsLayer { scaleX = artScale; scaleY = artScale }
+                            .shadow(28.dp, RoundedCornerShape(40.dp), ambientColor = Color.Black.copy(0.12f), spotColor = Color.Black.copy(0.3f)),
+                        label = "art",
+                    ) { s ->
+                        AlbumArt(s, Modifier.fillMaxSize(), RoundedCornerShape(40.dp), 720)
+                    }
+                    AnimatedVisibility(lyricsOpen, enter = fadeIn(tween(260, easing = Motion.Silk)), exit = fadeOut(tween(200, easing = Motion.Silk))) {
+                        LyricsView(
+                            lines = lyrics,
+                            positionFlow = positionFlow,
+                            onSeekMs = { ms ->
+                                val d = durationFlow.value.takeIf { it > 0L } ?: song.durationMs
+                                if (d > 0L) onSeek((ms.toFloat() / d).coerceIn(0f, 1f))
+                            },
+                            onPick = { lrcPicker.launch(arrayOf("*/*")) },
+                            modifier = Modifier.size(side),
+                        )
+                    }
                 }
             }
 
@@ -214,7 +305,7 @@ fun PlayerScreen(
                         Text(str.artist(s.artist), fontSize = 16.sp, color = Ui.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.morphBounds("artist-${s.id}"))
                     }
                 }
-                HeartButton(isFav, onFav, size = 48.dp)
+                HeartButton(isFav, { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onFav() }, size = 48.dp)
             }
 
             // Dark deck (progress + controls). Transport controls stay left-to-right in every language.
@@ -258,6 +349,23 @@ fun PlayerScreen(
             }
             }
         }
+
+        QueueSheet(
+            visible = queueOpen,
+            queue = queue,
+            currentIndex = queueIndex,
+            onDismiss = { queueOpen = false },
+            onMove = onQueueMove,
+            onRemove = onQueueRemove,
+            onPlay = onQueuePlay,
+        )
+        SoftAlertDialog(
+            visible = sleepOpen,
+            onDismissRequest = { sleepOpen = false },
+            title = { Text(str.sleepTitle, color = Ui.Ink, fontWeight = FontWeight.Bold) },
+            text = { SleepControls() },
+            confirmButton = { TextButton(onClick = { sleepOpen = false }) { Text(str.close, color = Ui.Ink, fontWeight = FontWeight.SemiBold) } },
+        )
     }
 }
 
@@ -271,6 +379,7 @@ private fun ProgressSection(
     onSeek: (Float) -> Unit,
 ) {
     val str = LocalStrings.current
+    val haptic = LocalHapticFeedback.current
     val pos by positionFlow.collectAsState()
     val liveDur by durationFlow.collectAsState()
     val dur = if (liveDur > 0L) liveDur else song.durationMs
@@ -285,7 +394,10 @@ private fun ProgressSection(
             progress = frac,
             playing = playing,
             onSeek = onSeek,
-            onScrub = { scrub = it },
+            onScrub = {
+                if (scrub == null && it != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                scrub = it
+            },
             waveHeight = 68.dp,
             modifier = Modifier.fillMaxWidth(),
         )

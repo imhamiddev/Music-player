@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.runtime.getValue
@@ -68,6 +69,9 @@ fun SettingsScreen(
     onTheme: (ThemeMode) -> Unit,
     hiddenFolders: List<String>,
     onShowFolder: (String) -> Unit,
+    coverTheme: Boolean,
+    onCoverTheme: (Boolean) -> Unit,
+    onOpenDuplicates: () -> Unit,
     onOpenSound: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -124,6 +128,7 @@ fun SettingsScreen(
                             Icons.Rounded.VisibilityOff, s.hiddenFoldersTitle,
                             if (hiddenFolders.isEmpty()) s.noHiddenFolders else s.hiddenCount(hiddenFolders.size),
                         ) { page = 2 }
+                        SettingsRow(Icons.Rounded.ContentCopy, s.duplicatesTitle, s.duplicatesHint) { onOpenDuplicates() }
                     }
                     1 -> {
             Section(s.settingsLanguage, s.settingsLanguageHint) {
@@ -150,6 +155,13 @@ fun SettingsScreen(
                         onClick = { onProgressStyle(ProgressStyle.Line) },
                         modifier = Modifier.weight(1f),
                     ) { LinePreview() }
+                }
+            }
+
+            Section(s.coverThemeTitle, s.coverThemeHint) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(s.coverThemeLabel, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ui.Ink, modifier = Modifier.weight(1f))
+                    SoftSwitch(coverTheme, onCoverTheme)
                 }
             }
 

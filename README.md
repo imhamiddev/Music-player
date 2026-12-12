@@ -13,6 +13,10 @@ A modern, premium Android music player built with Jetpack Compose and Media3.
 - Background playback with a media notification and lock-screen controls (Media3 MediaSession)
 - Player background takes its colours from the song's cover
 - **Save as card**: turns any song into a 1080x1920 story card and saves it to the gallery (Pictures/Music Player)
+- Player: swipe the cover for next/previous, double-tap to like, tap for lyrics (.lrc), queue sheet with drag-to-reorder, quick sleep timer
+- Story cards with four looks (preview, save to gallery or share)
+- Fast scroll handle with letter/month bubble, smart Persian/English search, bulk delete, duplicate finder
+- Optional cover-coloured library background and tinted notification
 - English UI, light mode only
 
 ## Download

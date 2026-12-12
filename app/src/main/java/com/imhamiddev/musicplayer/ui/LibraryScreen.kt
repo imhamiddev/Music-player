@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.sp
 import com.imhamiddev.musicplayer.data.Category
 import com.imhamiddev.musicplayer.data.FolderGroup
 import com.imhamiddev.musicplayer.data.Song
+import com.imhamiddev.musicplayer.data.searchKey
 import com.imhamiddev.musicplayer.data.SortField
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -154,9 +155,17 @@ fun LibraryScreen(
     var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
 
     val q = query.trim()
-    val matches = remember(songs, q) {
-        if (q.isEmpty()) songs else songs.filter {
-            it.title.contains(q, true) || it.artist.contains(q, true) || it.album.contains(q, true)
+    // Search ignores accents, Arabic/Persian letter variants and digit styles, and matches every word.
+    val keys = remember(songs) {
+        HashMap<Long, String>(songs.size * 2).also { m ->
+            songs.forEach { m[it.id] = "${it.title} ${it.artist} ${it.album}".searchKey() }
+        }
+    }
+    val matches = remember(songs, q, keys) {
+        val words = q.searchKey().split(' ').filter { it.isNotEmpty() }
+        if (words.isEmpty()) songs else songs.filter { song ->
+            val k = keys[song.id].orEmpty()
+            words.all { k.contains(it) }
         }
     }
     val comparator = remember(sortField, sortAsc) {
@@ -271,6 +280,7 @@ fun LibraryScreen(
                 onCategory = { catActions.onAddSelected(selectedIds); selectedIds = emptySet() },
                 onFavorite = { catActions.onFavoriteSelected(selectedIds); selectedIds = emptySet() },
                 onRemove = { openCat?.let { catActions.onRemoveSelected(it, selectedIds) }; selectedIds = emptySet() },
+                onDelete = { catActions.onDeleteSelected(selectedIds); selectedIds = emptySet() },
             )
         } else {
         // Header
@@ -335,7 +345,7 @@ fun LibraryScreen(
                         0 -> SongList(
                             sorted, favorites, currentId, isPlaying, bottomInset,
                             if (q.isNotEmpty()) noResults(q, s) else EmptyInfo(Icons.Rounded.LibraryMusic, s.emptyMusicTitle, s.emptyMusicBody),
-                            actions, onPlay, onOpenPlayer,
+                            actions, onPlay, onOpenPlayer, sortField,
                         )
                         1 -> AnimatedContent(
                             targetState = openFolder,
@@ -455,6 +465,7 @@ private fun SelectionBar(
     onCategory: () -> Unit,
     onFavorite: () -> Unit,
     onRemove: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     val s = LocalStrings.current
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -468,6 +479,7 @@ private fun SelectionBar(
             ActionPill(Icons.Rounded.Add, s.pillCategory, onCategory, Modifier.weight(1f))
             ActionPill(Icons.Rounded.Favorite, s.pillFavorite, onFavorite, Modifier.weight(1f))
             if (inCategory) ActionPill(Icons.Rounded.Close, s.pillRemove, onRemove, Modifier.weight(1f))
+            ActionPill(Icons.Rounded.Delete, s.delete, onDelete, Modifier.weight(1f))
         }
     }
 }
@@ -592,6 +604,7 @@ private fun SongList(
     actions: SongActions,
     onPlay: (Song, List<Song>) -> Unit,
     onOpenPlayer: () -> Unit,
+    sortField: SortField? = null,
 ) {
     if (items.isEmpty()) {
         EmptyState(empty, Modifier.padding(bottom = bottomInset))
@@ -625,6 +638,19 @@ private fun SongList(
                     actions = actions,
                     modifier = Modifier.animateItem(fadeInSpec = Motion.soft(), placementSpec = Motion.soft(), fadeOutSpec = Motion.soft()),
                 )
+            }
+        }
+
+        if (sortField != null) {
+            val monthFmt = remember { java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.getDefault()) }
+            FastScroller(listState, items.size, bottomInset) { i ->
+                val song = items.getOrNull(i) ?: return@FastScroller ""
+                if (sortField == SortField.Alphabet) {
+                    val c = song.title.trim().firstOrNull()
+                    if (c != null && c.isLetter()) c.uppercaseChar().toString() else "#"
+                } else {
+                    s.digits(monthFmt.format(java.util.Date(song.dateAdded * 1000L)))
+                }
             }
         }
 
